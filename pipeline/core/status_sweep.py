@@ -21,9 +21,9 @@ def calculate_status(reg_close_str: str, reg_open_str: str = None) -> str:
 
     if today > reg_close:
         return "CLOSED"
-    if (reg_close - today).days <= 7:
-        return "CLOSING_SOON"
 
+    # Registration that has not opened yet is UPCOMING even when the window is short.
+    # Checking the closing window first labelled a not-yet-open hackathon CLOSING_SOON.
     if reg_open_str:
         try:
             reg_open = date.fromisoformat(str(reg_open_str)[:10])
@@ -32,7 +32,21 @@ def calculate_status(reg_close_str: str, reg_open_str: str = None) -> str:
         except (ValueError, TypeError):
             pass
 
+    if (reg_close - today).days <= 7:
+        return "CLOSING_SOON"
+
     return "OPEN"
+
+URL_FAIL_LIMIT = 7
+
+
+def _pending_update(updates: list, row_id) -> dict | None:
+    """Return the queued update for this row, or None."""
+    for update in updates:
+        if update["id"] == row_id:
+            return update
+    return None
+
 
 def _check_url_health(url: str) -> bool:
     try:
@@ -82,22 +96,24 @@ def run_sweep(client) -> dict:
                 alive = _check_url_health(url)
                 if not alive:
                     new_fails = current_fails + 1
-                    existing_update = next((u for u in updates if u["id"] == row["id"]), None)
-                    if existing_update:
-                        existing_update["urlHealthFails"] = new_fails
-                        if new_fails >= 7:
-                            existing_update["status"] = "CLOSED"
-                            summary["closed"] += 1
-                    else:
-                        updates.append({"id": row["id"], "urlHealthFails": new_fails})
+                    pending = _pending_update(updates, row["id"])
+                    if pending is None:
+                        pending = {"id": row["id"]}
+                        updates.append(pending)
+                    pending["urlHealthFails"] = new_fails
+                    # The fail threshold closes the row on its own. It used to
+                    # apply only when the same row had already queued an update,
+                    # so a row whose dates were current took one sweep too many.
+                    if new_fails >= URL_FAIL_LIMIT and pending.get("status") != "CLOSED":
+                        pending["status"] = "CLOSED"
+                        summary["closed"] += 1
                     summary["url_flagged"] += 1
-                else:
-                    if current_fails > 0:
-                        existing_update = next((u for u in updates if u["id"] == row["id"]), None)
-                        if existing_update:
-                            existing_update["urlHealthFails"] = 0
-                        else:
-                            updates.append({"id": row["id"], "urlHealthFails": 0})
+                elif current_fails > 0:
+                    pending = _pending_update(updates, row["id"])
+                    if pending is None:
+                        pending = {"id": row["id"]}
+                        updates.append(pending)
+                    pending["urlHealthFails"] = 0
         except Exception as e:
             print(f"[status_sweep] Error processing row {row.get('id')}: {e}")
             summary["errors"] += 1

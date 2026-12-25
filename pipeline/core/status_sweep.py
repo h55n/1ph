@@ -21,9 +21,9 @@ def calculate_status(reg_close_str: str, reg_open_str: str = None) -> str:
 
     if today > reg_close:
         return "CLOSED"
-    if (reg_close - today).days <= 7:
-        return "CLOSING_SOON"
 
+    # Registration that has not opened yet is UPCOMING even when the window is short.
+    # Checking the closing window first labelled a not-yet-open hackathon CLOSING_SOON.
     if reg_open_str:
         try:
             reg_open = date.fromisoformat(str(reg_open_str)[:10])
@@ -31,6 +31,9 @@ def calculate_status(reg_close_str: str, reg_open_str: str = None) -> str:
                 return "UPCOMING"
         except (ValueError, TypeError):
             pass
+
+    if (reg_close - today).days <= 7:
+        return "CLOSING_SOON"
 
     return "OPEN"
 

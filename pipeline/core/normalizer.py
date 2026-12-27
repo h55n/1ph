@@ -115,6 +115,37 @@ def _sanitize_tags(tags: list) -> list[str]:
     return result[:8]  # cap at 8 tags
 
 
+AUTO_THEME_KEYWORDS = {
+    "AI/ML":         ["ai", "ml", "artificial intelligence", "machine learning", "deep learning", "nlp"],
+    "Web3":          ["web3", "crypto", "blockchain", "ethereum", "solana", "nft", "dao"],
+    "Fintech":       ["fintech", "finance", "banking", "payment", "trading"],
+    "Health":        ["health", "medtech", "healthcare", "medical", "fitness"],
+    "Gaming":        ["gaming", "game", "unity", "unreal", "metaspace"],
+    "Social Impact": ["social impact", "sustainability", "climate", "environment", "green"],
+    "EdTech":        ["edtech", "education", "learning", "teaching", "school"],
+    "Open":          ["open", "general", "any"],
+    "Hardware":      ["hardware", "iot", "robotics", "embedded", "arduino", "raspberry pi"],
+}
+
+# Whole-word patterns: "any" inside "Company" or "many" and "ml" inside "html" are
+# not the theme, and matching them tagged nearly every hackathon with Open or AI/ML.
+_AUTO_THEME_PATTERNS = {
+    theme: tuple(
+        re.compile(rf"(?<![0-9a-z]){re.escape(kw)}(?![0-9a-z])") for kw in keywords
+    )
+    for theme, keywords in AUTO_THEME_KEYWORDS.items()
+}
+
+
+def _auto_theme_tags(text: str) -> list[str]:
+    """Themes whose keywords appear in the text as whole words, in a stable order."""
+    return [
+        theme
+        for theme, patterns in _AUTO_THEME_PATTERNS.items()
+        if any(pattern.search(text) for pattern in patterns)
+    ]
+
+
 def normalize(raw: RawHackathon) -> Optional[dict]:
     """
     Returns a dict ready for Supabase upsert, or None if critical fields missing.
@@ -141,23 +172,11 @@ def normalize(raw: RawHackathon) -> Optional[dict]:
 
     # Automatically extract tags from title/description if they are missing
     text = (raw.title + " " + (raw.description or "")).lower()
-    auto_tags = {
-        "AI/ML":      ["ai", "ml", "artificial intelligence", "machine learning", "deep learning", "nlp"],
-        "Web3":       ["web3", "crypto", "blockchain", "ethereum", "solana", "nft", "dao"],
-        "Fintech":    ["fintech", "finance", "banking", "payment", "trading"],
-        "Health":     ["health", "medtech", "healthcare", "medical", "fitness"],
-        "Gaming":     ["gaming", "game", "unity", "unreal", "metaspace"],
-        "Social Impact": ["social impact", "sustainability", "climate", "environment", "green"],
-        "EdTech":     ["edtech", "education", "learning", "teaching", "school"],
-        "Open":       ["open", "general", "any"],
-        "Hardware":   ["hardware", "iot", "robotics", "embedded", "arduino", "raspberry pi"],
-    }
-    
     current_tags_lower = {t.lower() for t in clean_tags}
-    for theme, keywords in auto_tags.items():
-        if any(kw in text for kw in keywords):
-            if theme.lower() not in current_tags_lower:
-                clean_tags.append(theme)
+    for theme in _auto_theme_tags(text):
+        if theme.lower() not in current_tags_lower:
+            clean_tags.append(theme)
+    clean_tags = clean_tags[:8]
 
     return {
         "id": uid,

@@ -2,7 +2,10 @@ name: Daily Hackathon Pipeline
 
 on:
   schedule:
-    - cron: '0 2 * * *'
+    # 02:23 rather than 02:00: GitHub's scheduler is best effort, and the top of the hour is
+    # its busiest slot. Every run of this workflow before 28 December 2026 arrived 25 to 46
+    # minutes late, and the run due at 02:00 on 28 December never arrived at all.
+    - cron: '23 2 * * *'
   workflow_dispatch:
 
 permissions:

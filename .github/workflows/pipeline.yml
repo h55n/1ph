@@ -55,7 +55,19 @@ jobs:
             echo "No changes in hackathons dataset"
           else
             git commit -m "chore(data): auto-update curated hackathons dataset [skip ci]"
-            git push origin master
+            # The pipeline is not the only writer: a merge that lands while it runs makes a
+            # plain push fail, which killed the run on 28 December 2026. Rebase onto whatever
+            # is there and retry, and fail loudly if three attempts are not enough.
+            for attempt in 1 2 3; do
+              if git pull --rebase origin master && git push origin master; then
+                echo "dataset pushed on attempt $attempt"
+                exit 0
+              fi
+              echo "push rejected, retrying after rebase (attempt $attempt)" >&2
+              sleep 5
+            done
+            echo "could not push the dataset after 3 attempts" >&2
+            exit 1
           fi
 
       - name: Revalidate frontend cache

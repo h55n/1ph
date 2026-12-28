@@ -137,6 +137,9 @@ def main():
     log.header(len(ALL_CONNECTORS))
 
     totals = {"inserted": 0, "updated": 0, "rejected": 0, "ok": 0, "total": len(ALL_CONNECTORS)}
+    # A run that fetched records but landed none of them has done nothing. Counting the
+    # records tells that apart from a quiet day where the sources genuinely had nothing new.
+    had_records = 0
     all_tiered_records = []
 
     for ConnectorClass in ALL_CONNECTORS:
@@ -152,6 +155,8 @@ def main():
         if not result.records:
             log_pipeline_run(source, result.status, 0, 0, error_log=result.error)
             continue
+
+        had_records += len(result.records)
 
         # ── 2. Normalize ──────────────────────────────────────────────
         normalized = []
@@ -220,6 +225,14 @@ def main():
     trigger_frontend_revalidation()
 
     log.footer(totals)
+
+    if had_records and totals["ok"] == 0:
+        print(
+            f"[pipeline] {had_records} records fetched and none landed in any source: "
+            "this run produced no data.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 if __name__ == "__main__":
